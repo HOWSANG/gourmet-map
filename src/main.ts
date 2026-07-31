@@ -18,8 +18,10 @@ import {
   renderNewsTabs,
   renderRegionJump,
   renderSelection,
+  renderSourceTabs,
   renderStatus,
   renderTooltip,
+  type SourceTab,
 } from '@/ui/panels';
 
 const state: MapState = {
@@ -31,6 +33,7 @@ const state: MapState = {
 };
 
 let region: RegionKey = 'all';
+let sourceTab: SourceTab = 'michelin';
 let newsCategory: NewsCategory = NEWS_CATEGORIES[0] as NewsCategory;
 let michelinData: MichelinDataset | null = null;
 let osmData: OsmFoodDataset | null = null;
@@ -75,13 +78,24 @@ function pushState(): void {
  * 렌더 함수 안에서 다시 렌더를 엮을 필요가 없다.
  */
 function wireControls(): void {
-  renderLayerToggles(
-    { showMichelin: state.showMichelin, showDensity: state.showDensity, showPois: state.showPois },
-    (next) => {
-      Object.assign(state, next);
-      apply();
-    },
-  );
+  renderSourceTabs(sourceTab, (tab) => {
+    sourceTab = tab;
+    // 탭은 컨트롤을 묶어 보여줄 뿐이라 레이어 표시 상태는 건드리지 않는다 —
+    // 탭을 옮겼다고 지도에서 뭔가 사라지면 놀라게 된다.
+    wireControls();
+  });
+
+  const toggles = {
+    showMichelin: state.showMichelin,
+    showDensity: state.showDensity,
+    showPois: state.showPois,
+  };
+  const onToggle = (next: typeof toggles) => {
+    Object.assign(state, next);
+    apply();
+  };
+  // 숨은 탭의 컨트롤은 다시 그릴 필요가 없다.
+  renderLayerToggles(sourceTab, toggles, onToggle);
 
   renderRegionJump(region, (key) => {
     region = key;
@@ -89,7 +103,7 @@ function wireControls(): void {
     wireControls();
   });
 
-  if (michelinData) {
+  if (sourceTab === 'michelin' && michelinData) {
     renderDistinctionFilters(michelinData.byDistinction, state.distinctions, (distinction, on) => {
       if (on) state.distinctions.add(distinction);
       else state.distinctions.delete(distinction);
@@ -97,7 +111,7 @@ function wireControls(): void {
     });
   }
 
-  if (osmData) {
+  if (sourceTab === 'general' && osmData) {
     renderCuisineBreakdown(osmData, state.cuisineFilter, (cuisine) => {
       state.cuisineFilter = cuisine;
       apply();

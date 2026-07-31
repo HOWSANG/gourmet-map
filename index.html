@@ -23,20 +23,31 @@
 
       <main class="layout">
         <aside class="rail rail--left" id="rail-left">
-          <section class="card" id="panel-layers">
-            <h2 class="card__title">레이어</h2>
-            <div class="card__body" id="layer-toggles"></div>
-          </section>
+          <div class="railtabs" id="source-tabs" role="tablist" aria-label="지도 카테고리"></div>
 
-          <section class="card" id="panel-distinction">
-            <h2 class="card__title">미쉐린 등급</h2>
-            <div class="card__body" id="distinction-filters"></div>
-          </section>
+          <div class="railpane" id="pane-michelin" role="tabpanel" aria-labelledby="tab-michelin">
+            <section class="card">
+              <h2 class="card__title">표시</h2>
+              <div class="card__body" id="michelin-layer-toggles"></div>
+            </section>
 
-          <section class="card" id="panel-cuisine">
-            <h2 class="card__title">업종 분포 <span class="card__hint">OSM</span></h2>
-            <div class="card__body" id="cuisine-breakdown"></div>
-          </section>
+            <section class="card">
+              <h2 class="card__title">미쉐린 등급 <span class="card__hint" id="distinction-total"></span></h2>
+              <div class="card__body" id="distinction-filters"></div>
+            </section>
+          </div>
+
+          <div class="railpane" id="pane-general" role="tabpanel" aria-labelledby="tab-general" hidden>
+            <section class="card">
+              <h2 class="card__title">표시</h2>
+              <div class="card__body" id="general-layer-toggles"></div>
+            </section>
+
+            <section class="card">
+              <h2 class="card__title">업종 분포 <span class="card__hint">OSM</span></h2>
+              <div class="card__body" id="cuisine-breakdown"></div>
+            </section>
+          </div>
         </aside>
 
         <div class="stage">
@@ -47,6 +58,13 @@
         </div>
 
         <aside class="rail rail--right">
+          <section class="card" id="panel-selection">
+            <h2 class="card__title">선택 항목</h2>
+            <div class="card__body" id="selection-detail">
+              <p class="muted">지도에서 미쉐린 표식을 누르면 상세가 표시됩니다.</p>
+            </div>
+          </section>
+
           <section class="card card--grow" id="panel-news">
             <h2 class="card__title">
               미식 뉴스
@@ -54,13 +72,6 @@
             </h2>
             <div class="card__tabs" id="news-tabs"></div>
             <div class="card__body card__body--scroll" id="news-list"></div>
-          </section>
-
-          <section class="card" id="panel-selection">
-            <h2 class="card__title">선택 항목</h2>
-            <div class="card__body" id="selection-detail">
-              <p class="muted">지도에서 미쉐린 표식을 누르면 상세가 표시됩니다.</p>
-            </div>
           </section>
         </aside>
       </main>

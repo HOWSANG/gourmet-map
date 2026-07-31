@@ -139,6 +139,51 @@ body {
   overflow-y: auto;
 }
 
+/* 좌측 레일 카테고리 탭 (미쉐린 / 일반) */
+.railtabs {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--surface-1);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  flex: 0 0 auto;
+}
+
+.railtab {
+  flex: 1 1 0;
+  background: none;
+  border: 0;
+  border-radius: 7px;
+  padding: 7px 10px;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.railtab:hover {
+  color: var(--text-primary);
+}
+
+.railtab--on {
+  background: var(--surface-2);
+  color: var(--text-primary);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+
+.railpane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  min-height: 0;
+}
+
+.railpane[hidden] {
+  display: none;
+}
+
 /* 우측 레일은 스크롤하지 않는다 — 뉴스 목록이 카드 안에서 스크롤되고
    '선택 항목' 카드는 항상 보이는 자리에 남는다. */
 .rail--right {

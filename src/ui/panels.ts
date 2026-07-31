@@ -47,18 +47,36 @@ export interface LayerToggleState {
   showPois: boolean;
 }
 
+interface ToggleRow {
+  key: keyof LayerToggleState;
+  label: string;
+  hint: string;
+}
+
+/**
+ * 레이어 토글은 탭별로 갈라 둔다 — 미쉐린 탭은 미쉐린 표식만, 일반 탭은
+ * OSM 기반 두 레이어만 다룬다. 각 탭이 자기 데이터 소스만 책임진다.
+ */
+const TOGGLES_BY_TAB: Record<SourceTab, ToggleRow[]> = {
+  michelin: [{ key: 'showMichelin', label: '미쉐린 셀렉션', hint: '등급별 표식' }],
+  general: [
+    { key: 'showDensity', label: '음식점 밀도', hint: '히트맵' },
+    { key: 'showPois', label: '개별 음식점', hint: `줌 ${POI_MIN_ZOOM} 이상` },
+  ],
+};
+
+const TOGGLE_HOST: Record<SourceTab, string> = {
+  michelin: 'michelin-layer-toggles',
+  general: 'general-layer-toggles',
+};
+
 export function renderLayerToggles(
+  tab: SourceTab,
   state: LayerToggleState,
   onChange: (next: LayerToggleState) => void,
 ): void {
-  const rows: { key: keyof LayerToggleState; label: string; hint: string }[] = [
-    { key: 'showMichelin', label: '미쉐린 셀렉션', hint: '등급별 표식' },
-    { key: 'showDensity', label: '음식점 밀도', hint: '히트맵' },
-    { key: 'showPois', label: '개별 음식점', hint: `줌 ${POI_MIN_ZOOM} 이상` },
-  ];
-
-  const host = el('layer-toggles');
-  host.innerHTML = rows
+  const host = el(TOGGLE_HOST[tab]);
+  host.innerHTML = TOGGLES_BY_TAB[tab]
     .map(
       (row) => `
       <label class="toggle">
@@ -77,6 +95,34 @@ export function renderLayerToggles(
   });
 }
 
+// ────────────────────────────────────────────────────────── 카테고리 탭
+
+/** 좌측 레일의 지도 카테고리 탭. */
+export type SourceTab = 'michelin' | 'general';
+
+const SOURCE_TABS: { key: SourceTab; label: string; pane: string }[] = [
+  { key: 'michelin', label: '미쉐린', pane: 'pane-michelin' },
+  { key: 'general', label: '일반', pane: 'pane-general' },
+];
+
+export function renderSourceTabs(active: SourceTab, onPick: (tab: SourceTab) => void): void {
+  const host = el('source-tabs');
+  host.innerHTML = SOURCE_TABS.map(
+    (t) => `
+    <button class="railtab${t.key === active ? ' railtab--on' : ''}" id="tab-${t.key}"
+            data-source-tab="${t.key}" role="tab" aria-selected="${t.key === active}"
+            aria-controls="${t.pane}">${t.label}</button>`,
+  ).join('');
+
+  for (const t of SOURCE_TABS) {
+    el(t.pane).hidden = t.key !== active;
+  }
+
+  host.querySelectorAll<HTMLButtonElement>('button[data-source-tab]').forEach((button) => {
+    button.addEventListener('click', () => onPick(button.dataset.sourceTab as SourceTab));
+  });
+}
+
 // ────────────────────────────────────────────────────── 미쉐린 등급 필터·범례
 
 export function renderDistinctionFilters(
@@ -84,6 +130,9 @@ export function renderDistinctionFilters(
   active: Set<Distinction>,
   onToggle: (d: Distinction, on: boolean) => void,
 ): void {
+  const total = DISTINCTION_ORDER.reduce((sum, key) => sum + (counts[key] ?? 0), 0);
+  el('distinction-total').textContent = total > 0 ? `${fmt(total)}곳` : '';
+
   const host = el('distinction-filters');
   host.innerHTML = DISTINCTION_ORDER.map((key) => {
     const style = DISTINCTIONS[key];
