@@ -38,6 +38,8 @@ export interface HoverPayload {
 export interface GourmetMapHandlers {
   onHover: (payload: HoverPayload | null) => void;
   onSelect: (restaurant: MichelinRestaurant | null) => void;
+  /** OSM 점을 클릭했을 때. 인자는 원본 데이터의 인덱스. */
+  onSelectOsm: (index: number) => void;
 }
 
 /** 지도 셸 + deck.gl 오버레이. 데이터·상태는 외부에서 주입한다. */
@@ -50,6 +52,7 @@ export class GourmetMap {
   private pois: OsmFoodPoints | null = null;
   private state: MapState;
   private ready = false;
+  private highlight: { lng: number; lat: number } | null = null;
 
   constructor(container: HTMLElement, initialState: MapState, handlers: GourmetMapHandlers) {
     this.state = initialState;
@@ -197,7 +200,15 @@ export class GourmetMap {
           radiusMaxPixels: 3.2,
           getFillColor: [57, 135, 229, 120],
           stroked: false,
-          pickable: false,
+          pickable: true,
+          onClick: (info) => {
+            if (info.index < 0) return false;
+            // 업종 필터가 걸리면 레이어 인덱스와 원본 인덱스가 어긋난다.
+            const original = poiView.indices.length > 0 ? poiView.indices[info.index] : info.index;
+            if (original === undefined) return false;
+            this.handlers.onSelectOsm(original);
+            return true;
+          },
         }) as unknown as Layer,
       );
     }
@@ -257,6 +268,24 @@ export class GourmetMap {
       }
     }
 
+    if (this.highlight) {
+      layers.push(
+        new ScatterplotLayer<{ lng: number; lat: number }>({
+          id: 'osm-highlight',
+          data: [this.highlight],
+          getPosition: (d) => [d.lng, d.lat],
+          radiusUnits: 'pixels',
+          getRadius: 9,
+          filled: false,
+          stroked: true,
+          lineWidthUnits: 'pixels',
+          getLineWidth: 2,
+          getLineColor: [247, 246, 242, 235],
+          pickable: false,
+        }) as unknown as Layer,
+      );
+    }
+
     return layers;
   }
 
@@ -304,5 +333,31 @@ export class GourmetMap {
 
   setZoom(zoom: number): void {
     this.map.setZoom(zoom);
+  }
+
+  /** 현재 화면에 보이는 경계. 목록을 뷰포트로 좁히는 데 쓴다. */
+  getBounds(): { west: number; south: number; east: number; north: number } {
+    const b = this.map.getBounds();
+    return { west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() };
+  }
+
+  getCenter(): { lng: number; lat: number } {
+    const c = this.map.getCenter();
+    return { lng: c.lng, lat: c.lat };
+  }
+
+  /** 목록에서 고른 곳으로 이동한다. 이미 충분히 가까우면 줌만 맞춘다. */
+  focus(lng: number, lat: number): void {
+    this.map.flyTo({
+      center: [lng, lat],
+      zoom: Math.max(this.map.getZoom(), POI_MIN_ZOOM + 2),
+      duration: 700,
+    });
+  }
+
+  /** 선택한 OSM 음식점을 지도에서 짚어 주는 링. */
+  setHighlight(point: { lng: number; lat: number } | null): void {
+    this.highlight = point;
+    this.refresh();
   }
 }

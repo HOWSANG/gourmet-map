@@ -40,14 +40,19 @@ export interface OsmFoodDataset {
   amenities: string[];
   cuisineDict: string[];
   count: number;
+  withName: number;
+  withAddress: number;
+  withCuisine: number;
   topCuisines: { cuisine: string; count: number }[];
   columns: {
+    id: number[];
     lat: number[];
     lng: number[];
     amenity: number[];
     cuisine: number[];
     name: string[];
     region: number[];
+    address: string[];
   };
 }
 
@@ -57,10 +62,32 @@ export interface OsmFoodPoints {
   positions: Float32Array;
   amenity: Uint8Array;
   cuisine: Int16Array;
+  ids: number[];
   names: string[];
+  addresses: string[];
+  regions: Uint8Array;
   cuisineDict: string[];
   amenities: string[];
+  regionKeys: string[];
 }
+
+/** 목록·선택 패널에서 다루는 OSM 음식점 한 곳. */
+export interface OsmPlace {
+  index: number;
+  id: number;
+  name: string;
+  lat: number;
+  lng: number;
+  amenity: string;
+  cuisine: string | null;
+  address: string | null;
+  regionKey: string;
+}
+
+/** 선택 항목 패널은 미쉐린과 OSM 두 종류를 모두 받는다. */
+export type SelectedPlace =
+  | { kind: 'michelin'; row: MichelinRestaurant }
+  | { kind: 'osm'; row: OsmPlace };
 
 export interface NewsItem {
   title: string;

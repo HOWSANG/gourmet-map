@@ -2,11 +2,18 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import '@/styles.css';
 
 import { GourmetMap, POI_MIN_ZOOM, type MapState } from '@/map/GourmetMap';
-import { loadMichelin, loadOsmFood, toPoints } from '@/services/datasets';
+import { loadMichelin, loadOsmFood, toPlace, toPoints } from '@/services/datasets';
 import { NEWS_CATEGORIES, fetchNews, type NewsCategory } from '@/services/news';
 import type { Distinction, RegionKey } from '@/config/theme';
 import { DISTINCTION_ORDER } from '@/config/theme';
-import type { MichelinDataset, MichelinRestaurant, OsmFoodDataset } from '@/types';
+import type {
+  MichelinDataset,
+  MichelinRestaurant,
+  OsmFoodDataset,
+  OsmFoodPoints,
+  OsmPlace,
+  SelectedPlace,
+} from '@/types';
 import {
   renderCuisineBreakdown,
   renderDistinctionFilters,
@@ -16,11 +23,13 @@ import {
   renderNewsError,
   renderNewsLoading,
   renderNewsTabs,
+  renderPlaceList,
   renderRegionJump,
   renderSelection,
   renderSourceTabs,
   renderStatus,
   renderTooltip,
+  PLACE_LIST_CAP,
   type SourceTab,
 } from '@/ui/panels';
 
@@ -37,6 +46,8 @@ let sourceTab: SourceTab = 'michelin';
 let newsCategory: NewsCategory = NEWS_CATEGORIES[0] as NewsCategory;
 let michelinData: MichelinDataset | null = null;
 let osmData: OsmFoodDataset | null = null;
+let osmPoints: OsmFoodPoints | null = null;
+let selected: SelectedPlace | null = null;
 
 /**
  * 지도는 WebGL 이 있어야 뜬다. 없는 환경(구형 브라우저·GPU 차단·헤드리스)에서
@@ -48,13 +59,19 @@ function createMap(): void {
   try {
     map = new GourmetMap(document.getElementById('map') as HTMLElement, state, {
       onHover: (payload) => renderTooltip(payload),
-      onSelect: (row: MichelinRestaurant | null) => renderSelection(row),
+      onSelect: (row: MichelinRestaurant | null) => selectPlace(row ? { kind: 'michelin', row } : null),
+      onSelectOsm: (index) => {
+        if (!osmPoints) return;
+        selectPlace({ kind: 'osm', row: toPlace(osmPoints, index) });
+      },
     });
     map.onMoveEnd(() => {
       const hint = document.querySelector<HTMLElement>('input[data-layer="showPois"] ~ .toggle__hint');
       if (hint) {
         hint.textContent = (map?.getZoom() ?? 0) >= POI_MIN_ZOOM ? '표시 중' : `줌 ${POI_MIN_ZOOM} 이상`;
       }
+      // 목록은 화면에 보이는 범위로 좁히므로 지도가 멈출 때마다 다시 짠다.
+      if (sourceTab === 'general') refreshPlaceList();
     });
     // 개발 중 좌표 변환·줌 조작을 콘솔/자동화에서 쓰기 위한 핸들.
     if (import.meta.env.DEV) {
@@ -72,6 +89,52 @@ function createMap(): void {
 function pushState(): void {
   map?.setState({ ...state, distinctions: new Set(state.distinctions) });
 }
+
+/** 선택 상태를 한 곳에서 바꾼다 — 상세 패널·지도 하이라이트·목록 강조가 함께 움직인다. */
+function selectPlace(next: SelectedPlace | null): void {
+  selected = next;
+  renderSelection(selected);
+  map?.setHighlight(next?.kind === 'osm' ? { lng: next.row.lng, lat: next.row.lat } : null);
+  if (sourceTab === 'general') refreshPlaceList();
+}
+
+/**
+ * 목록은 화면 안 + 업종 필터를 통과한 것만, 지도 중심에서 가까운 순으로 보여준다.
+ * 5만 건을 매번 훑지만 단순 비교라 한 프레임 안에 끝난다.
+ */
+function refreshPlaceList(): void {
+  const points = osmPoints;
+  if (!points || !map) {
+    renderPlaceList({ places: [], total: 0, mapPending: true }, null, () => {});
+    return;
+  }
+
+  const { west, south, east, north } = map.getBounds();
+  const center = map.getCenter();
+  const cuisineId = state.cuisineFilter ? points.cuisineDict.indexOf(state.cuisineFilter) : -1;
+  const filtering = state.cuisineFilter !== null;
+
+  const hits: { index: number; d2: number }[] = [];
+  for (let i = 0; i < points.length; i += 1) {
+    if (filtering && points.cuisine[i] !== cuisineId) continue;
+    const lng = points.positions[i * 2] ?? 0;
+    const lat = points.positions[i * 2 + 1] ?? 0;
+    if (lng < west || lng > east || lat < south || lat > north) continue;
+    const dx = lng - center.lng;
+    const dy = lat - center.lat;
+    hits.push({ index: i, d2: dx * dx + dy * dy });
+  }
+
+  hits.sort((a, b) => a.d2 - b.d2);
+  const places: OsmPlace[] = hits.slice(0, PLACE_LIST_CAP).map((h) => toPlace(points, h.index));
+
+  renderPlaceList({ places, total: hits.length, mapPending: false }, selectedOsmId(), (place) => {
+    map?.focus(place.lng, place.lat);
+    selectPlace({ kind: 'osm', row: place });
+  });
+}
+
+const selectedOsmId = (): number | null => (selected?.kind === 'osm' ? selected.row.id : null);
 
 /**
  * 컨트롤은 전부 여기서 다시 그린다. 콜백은 상태만 바꾸고 이 함수를 부르므로
@@ -116,6 +179,7 @@ function wireControls(): void {
       state.cuisineFilter = cuisine;
       apply();
     });
+    refreshPlaceList();
   }
 }
 
@@ -150,8 +214,9 @@ async function boot(): Promise<void> {
   osmData = osm;
 
   renderStatus(michelin, osm);
+  osmPoints = toPoints(osm);
   map?.setMichelin(michelin.restaurants);
-  map?.setPois(toPoints(osm));
+  map?.setPois(osmPoints);
   wireControls();
 }
 

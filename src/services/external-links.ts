@@ -1,4 +1,4 @@
-import type { MichelinRestaurant } from '@/types';
+import type { MichelinRestaurant, OsmPlace } from '@/types';
 
 /**
  * 외부 지도/가이드 링크.
@@ -35,15 +35,50 @@ const REGION_QUERY: Record<string, string> = {
 /** "중구 을지로 30, 롯데호텔 37층" → "중구 을지로 30" */
 const trimBuildingDetail = (address: string): string => (address.split(',')[0] ?? address).trim();
 
-type NaverLinkFields = Pick<MichelinRestaurant, 'name' | 'city' | 'district' | 'streetAddress'>;
+/** OSM 권역 키 → 네이버 검색에 쓸 지역명. */
+const REGION_BY_KEY: Record<string, string> = {
+  seoul: '서울',
+  busan: '부산',
+};
 
-export function naverMapSearchQuery(row: NaverLinkFields): string {
-  const region = row.city ? (REGION_QUERY[row.city] ?? row.city) : '';
-  // 주소가 가장 강한 단서다. 없으면 구/군, 그것도 없으면 시/도만으로 떨어진다.
-  const locality = row.streetAddress ? trimBuildingDetail(row.streetAddress) : (row.district ?? '');
-  return [region, locality, row.name].filter(Boolean).join(' ');
+/** 미쉐린·OSM 을 같은 규칙으로 다루기 위한 최소 공통 형태. */
+interface PlaceQuery {
+  name: string;
+  /** 시/도 — "서울" / "부산". */
+  region: string;
+  /** 구/군 또는 도로명 주소. 시/도는 빼고 넣는다. */
+  locality: string;
 }
 
-export function naverMapUrl(row: NaverLinkFields): string {
-  return `https://map.naver.com/p/search/${encodeURIComponent(naverMapSearchQuery(row))}`;
+function buildQuery({ name, region, locality }: PlaceQuery): string {
+  return [region, locality ? trimBuildingDetail(locality) : '', name].filter(Boolean).join(' ');
 }
+
+const searchUrl = (query: string): string =>
+  `https://map.naver.com/p/search/${encodeURIComponent(query)}`;
+
+export function naverMapUrl(
+  row: Pick<MichelinRestaurant, 'name' | 'city' | 'district' | 'streetAddress'>,
+): string {
+  return searchUrl(
+    buildQuery({
+      name: row.name,
+      region: row.city ? (REGION_QUERY[row.city] ?? row.city) : '',
+      // 주소가 가장 강한 단서다. 없으면 구/군, 그것도 없으면 시/도만으로 떨어진다.
+      locality: row.streetAddress ?? row.district ?? '',
+    }),
+  );
+}
+
+export function naverMapUrlForOsm(place: Pick<OsmPlace, 'name' | 'address' | 'regionKey'>): string {
+  return searchUrl(
+    buildQuery({
+      name: place.name,
+      region: REGION_BY_KEY[place.regionKey] ?? '',
+      locality: place.address ?? '',
+    }),
+  );
+}
+
+/** OSM 원본 노드 — 정보가 틀렸을 때 여기서 바로 고칠 수 있다. */
+export const osmNodeUrl = (id: number): string => `https://www.openstreetmap.org/node/${id}`;

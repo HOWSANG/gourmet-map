@@ -1,4 +1,4 @@
-import type { MichelinDataset, OsmFoodDataset, OsmFoodPoints } from '@/types';
+import type { MichelinDataset, OsmFoodDataset, OsmFoodPoints, OsmPlace } from '@/types';
 
 async function loadJson<T>(url: string): Promise<T> {
   const res = await fetch(url);
@@ -17,17 +17,19 @@ export const loadOsmFood = (): Promise<OsmFoodDataset> =>
  * 5만 점을 객체 배열로 넘기면 레이어 갱신마다 GC 압력이 커진다.
  */
 export function toPoints(ds: OsmFoodDataset): OsmFoodPoints {
-  const { lat, lng, amenity, cuisine, name } = ds.columns;
+  const { id, lat, lng, amenity, cuisine, name, address, region } = ds.columns;
   const length = lat.length;
   const positions = new Float32Array(length * 2);
   const amenityArr = new Uint8Array(length);
   const cuisineArr = new Int16Array(length);
+  const regionArr = new Uint8Array(length);
 
   for (let i = 0; i < length; i += 1) {
     positions[i * 2] = lng[i] ?? 0;
     positions[i * 2 + 1] = lat[i] ?? 0;
     amenityArr[i] = amenity[i] ?? 0;
     cuisineArr[i] = cuisine[i] ?? -1;
+    regionArr[i] = region[i] ?? 0;
   }
 
   return {
@@ -35,8 +37,28 @@ export function toPoints(ds: OsmFoodDataset): OsmFoodPoints {
     positions,
     amenity: amenityArr,
     cuisine: cuisineArr,
+    ids: id,
     names: name,
+    addresses: address,
+    regions: regionArr,
     cuisineDict: ds.cuisineDict,
     amenities: ds.amenities,
+    regionKeys: ds.regions.map((r) => r.key),
+  };
+}
+
+/** 인덱스 하나를 목록·패널에서 쓸 형태로 편다. */
+export function toPlace(points: OsmFoodPoints, index: number): OsmPlace {
+  const cuisineId = points.cuisine[index] ?? -1;
+  return {
+    index,
+    id: points.ids[index] ?? 0,
+    name: points.names[index] || '(이름 없음)',
+    lng: points.positions[index * 2] ?? 0,
+    lat: points.positions[index * 2 + 1] ?? 0,
+    amenity: points.amenities[points.amenity[index] ?? 0] ?? 'restaurant',
+    cuisine: cuisineId >= 0 ? (points.cuisineDict[cuisineId] ?? null) : null,
+    address: points.addresses[index] || null,
+    regionKey: points.regionKeys[points.regions[index] ?? 0] ?? 'seoul',
   };
 }

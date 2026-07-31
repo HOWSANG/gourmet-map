@@ -46,7 +46,9 @@ export async function fetchNews(category: NewsCategory, limit = 24): Promise<New
   if (xml.querySelector('parsererror')) throw new Error('RSS 파싱 실패');
 
   const items: NewsItem[] = [];
-  for (const node of Array.from(xml.querySelectorAll('item')).slice(0, limit)) {
+  // 자르기 전에 전부 읽는다 — 구글 뉴스는 관련도 순으로 주기 때문에,
+  // 앞에서 잘라 버리면 최신 기사가 잘려 나갈 수 있다.
+  for (const node of Array.from(xml.querySelectorAll('item'))) {
     const rawTitle = node.querySelector('title')?.textContent?.trim();
     const link = node.querySelector('link')?.textContent?.trim();
     if (!rawTitle || !link) continue;
@@ -63,5 +65,8 @@ export async function fetchNews(category: NewsCategory, limit = 24): Promise<New
       publishedAt: Number.isFinite(publishedAt) ? publishedAt : null,
     });
   }
-  return items;
+
+  // 최신순. 발행 시각이 없는 항목은 정렬 기준이 없으니 뒤로 보낸다.
+  items.sort((a, b) => (b.publishedAt ?? -Infinity) - (a.publishedAt ?? -Infinity));
+  return items.slice(0, limit);
 }

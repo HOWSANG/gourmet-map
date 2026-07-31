@@ -17,7 +17,11 @@ const execFileAsync = promisify(execFile);
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = resolve(ROOT, 'public/data/osm-food-kr.json');
 
-const ENDPOINT = 'https://overpass-api.de/api/interpreter';
+// 본 서버가 바쁘면 runtime error 를 XML 로 돌려준다 — 미러로 넘어간다.
+const ENDPOINTS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+];
 
 /** 수집 대상 권역 — 미쉐린 셀렉션이 서울/부산에만 있어 두 권역으로 맞췄다. */
 const REGIONS = [
@@ -41,14 +45,39 @@ function query(bbox) {
 async function overpass(bbox) {
   // Overpass 는 대용량 응답에서 Node fetch 보다 curl 이 안정적이고,
   // 미쉐린 수집기와 같은 방식으로 통일해 둔다.
-  const { stdout } = await execFileAsync(
-    'curl',
-    ['-sS', '-m', '200', '--compressed', '-X', 'POST', ENDPOINT, '--data-urlencode', `data=${query(bbox)}`],
-    { maxBuffer: 256 * 1024 * 1024 },
-  );
-  const parsed = JSON.parse(stdout);
-  if (!Array.isArray(parsed.elements)) throw new Error('elements 없는 응답');
-  return parsed;
+  let lastError = null;
+  for (const endpoint of ENDPOINTS) {
+    const { stdout } = await execFileAsync(
+      'curl',
+      ['-sS', '-m', '240', '--compressed', '-X', 'POST', endpoint, '--data-urlencode', `data=${query(bbox)}`],
+      { maxBuffer: 256 * 1024 * 1024 },
+    );
+    // 서버가 바쁘면 JSON 대신 XML 오류 문서가 온다.
+    if (!stdout.trimStart().startsWith('{')) {
+      lastError = new Error(`${endpoint}: JSON 아닌 응답 (${stdout.length} bytes)`);
+      console.warn(`\n  ${lastError.message} — 다음 엔드포인트로`);
+      continue;
+    }
+    const parsed = JSON.parse(stdout);
+    if (!Array.isArray(parsed.elements)) {
+      lastError = new Error(`${endpoint}: elements 없는 응답`);
+      continue;
+    }
+    return parsed;
+  }
+  throw lastError ?? new Error('모든 Overpass 엔드포인트 실패');
+}
+
+/**
+ * 주소 태그를 미쉐린 데이터와 같은 모양("서초구 강남대로91길 18")으로 맞춘다.
+ * 시/도는 권역에서 알 수 있으니 넣지 않는다. 표본 기준 약 82% 가 채워진다.
+ */
+function composeAddress(tags) {
+  const district = tags['addr:district'] ?? tags['addr:borough'] ?? null;
+  const street = tags['addr:street'] ?? null;
+  const number = tags['addr:housenumber'] ?? null;
+  const line = [district, street, number].filter(Boolean).join(' ').trim();
+  return { address: line || null, district };
 }
 
 /**
@@ -80,8 +109,17 @@ function normalizeCuisine(raw) {
 }
 
 async function main() {
-  /** @type {{lat:number[],lng:number[],amenity:number[],cuisine:number[],name:string[],region:number[]}} */
-  const cols = { lat: [], lng: [], amenity: [], cuisine: [], name: [], region: [] };
+  const cols = {
+    id: [],
+    lat: [],
+    lng: [],
+    amenity: [],
+    cuisine: [],
+    name: [],
+    region: [],
+    // 목록 패널과 네이버 검색 질의에 쓴다. 없으면 빈 문자열.
+    address: [],
+  };
   const cuisineDict = [];
   const cuisineIndex = new Map();
   let osmTimestamp = null;
@@ -110,12 +148,15 @@ async function main() {
       const amenityId = AMENITIES.indexOf(tags.amenity);
       if (amenityId === -1) continue;
 
+      const { address } = composeAddress(tags);
+      cols.id.push(el.id);
       cols.lat.push(Number(el.lat.toFixed(5)));
       cols.lng.push(Number(el.lon.toFixed(5)));
       cols.amenity.push(amenityId);
       cols.cuisine.push(cuisineId(normalizeCuisine(tags.cuisine)));
       cols.name.push(tags['name:ko'] ?? tags.name ?? '');
       cols.region.push(regionId);
+      cols.address.push(address ?? '');
       kept += 1;
     }
     console.log(`${kept.toLocaleString()}건`);
@@ -141,6 +182,9 @@ async function main() {
     amenities: AMENITIES,
     cuisineDict,
     count: cols.lat.length,
+    withName: cols.name.filter(Boolean).length,
+    withAddress: cols.address.filter(Boolean).length,
+    withCuisine: cols.cuisine.filter((c) => c !== -1).length,
     topCuisines,
     columns: cols,
   };
@@ -148,6 +192,9 @@ async function main() {
   await mkdir(dirname(OUT), { recursive: true });
   await writeFile(OUT, JSON.stringify(payload), 'utf8');
   console.log(`\n총 ${cols.lat.length.toLocaleString()}건 저장 → ${OUT}`);
+  console.log(
+    `이름 ${payload.withName.toLocaleString()} · 주소 ${payload.withAddress.toLocaleString()} · cuisine ${payload.withCuisine.toLocaleString()}`,
+  );
   console.log(`요리종류 ${cuisineDict.length}종, 상위: ${topCuisines.slice(0, 8).map((c) => `${c.cuisine}(${c.count})`).join(', ')}`);
 }
 

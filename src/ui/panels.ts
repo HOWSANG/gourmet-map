@@ -8,8 +8,15 @@ import {
   type RegionKey,
 } from '@/config/theme';
 import { POI_MIN_ZOOM } from '@/map/GourmetMap';
-import { naverMapUrl } from '@/services/external-links';
-import type { MichelinDataset, NewsItem, OsmFoodDataset } from '@/types';
+import { naverMapUrl, naverMapUrlForOsm, osmNodeUrl } from '@/services/external-links';
+import type {
+  MichelinDataset,
+  MichelinRestaurant,
+  NewsItem,
+  OsmFoodDataset,
+  OsmPlace,
+  SelectedPlace,
+} from '@/types';
 import { NEWS_CATEGORIES, type NewsCategory } from '@/services/news';
 
 const el = <T extends HTMLElement = HTMLElement>(id: string): T => {
@@ -234,6 +241,71 @@ export function renderCuisineBreakdown(
   });
 }
 
+// ───────────────────────────────────────────────────────── 음식점 목록
+
+/** 목록 한 번에 그리는 최대 개수 — 화면 안에 수천 곳이 들어오는 일이 흔하다. */
+export const PLACE_LIST_CAP = 150;
+
+export interface PlaceListView {
+  places: OsmPlace[];
+  /** 필터·뷰포트를 통과한 전체 개수(잘리기 전). */
+  total: number;
+  /** 지도가 아직 준비되지 않아 뷰포트를 모를 때. */
+  mapPending: boolean;
+}
+
+export function renderPlaceList(
+  view: PlaceListView,
+  selectedId: number | null,
+  onPick: (place: OsmPlace) => void,
+): void {
+  const host = el('place-list');
+  const countHost = el('place-list-count');
+
+  if (view.mapPending) {
+    countHost.textContent = '';
+    host.innerHTML = `<p class="muted">지도를 불러오는 중…</p>`;
+    return;
+  }
+
+  countHost.textContent = view.total > 0 ? `화면 안 ${fmt(view.total)}곳` : '';
+
+  if (view.places.length === 0) {
+    host.innerHTML = `<p class="muted">화면 안에 표시할 음식점이 없습니다. 지도를 옮기거나 확대해 보세요.</p>`;
+    return;
+  }
+
+  const rows = view.places
+    .map((place) => {
+      const meta = [AMENITY_LABELS[place.amenity] ?? place.amenity, place.cuisine ? cuisineLabel(place.cuisine) : null]
+        .filter(Boolean)
+        .join(' · ');
+      const on = selectedId !== null && place.id === selectedId;
+      return `
+        <button class="place${on ? ' place--on' : ''}" data-place-index="${place.index}" aria-pressed="${on}">
+          <span class="place__name">${escapeHtml(place.name)}</span>
+          <span class="place__meta">${escapeHtml(meta)}</span>
+          ${place.address ? `<span class="place__addr">${escapeHtml(place.address)}</span>` : ''}
+        </button>`;
+    })
+    .join('');
+
+  const truncated =
+    view.total > view.places.length
+      ? `<p class="muted muted--tight">가까운 순 ${fmt(view.places.length)}곳만 표시. 확대하면 좁혀집니다.</p>`
+      : '';
+
+  host.innerHTML = `${rows}${truncated}`;
+
+  const byIndex = new Map(view.places.map((p) => [p.index, p]));
+  host.querySelectorAll<HTMLButtonElement>('button[data-place-index]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const place = byIndex.get(Number(button.dataset.placeIndex));
+      if (place) onPick(place);
+    });
+  });
+}
+
 // ─────────────────────────────────────────────────────────────────── 뉴스
 
 export function renderNewsTabs(activeKey: string, onPick: (category: NewsCategory) => void): void {
@@ -294,19 +366,24 @@ function formatAddress(row: MichelinDataset['restaurants'][number]): string | nu
 
 const CITY_LABELS: Record<string, string> = { Seoul: '서울', Busan: '부산' };
 
-export function renderSelection(row: MichelinDataset['restaurants'][number] | null): void {
+export function renderSelection(selected: SelectedPlace | null): void {
   const host = el('selection-detail');
-  if (!row) {
-    host.innerHTML = `<p class="muted">지도에서 미쉐린 표식을 누르면 상세가 표시됩니다.</p>`;
+  if (!selected) {
+    host.innerHTML = `<p class="muted">지도에서 표식을 누르거나 목록에서 고르면 상세가 표시됩니다.</p>`;
     return;
   }
+  host.innerHTML =
+    selected.kind === 'michelin' ? michelinDetail(selected.row) : osmDetail(selected.row);
+}
+
+function michelinDetail(row: MichelinRestaurant): string {
   const style = DISTINCTIONS[row.distinction];
-  host.innerHTML = `
+  return `
     <h3 class="detail__name">${escapeHtml(row.name)}</h3>
     <p class="detail__badges">
       <span class="badge">${swatch(row.distinction)}${style.label}</span>
       ${row.cuisine ? `<span class="badge badge--plain">${escapeHtml(row.cuisine)}</span>` : ''}
-      ${row.priceBand ? `<span class="badge badge--plain">${row.priceBand}</span>` : ''}
+      ${row.priceBand ? `<span class="badge badge--plain" title="${escapeAttr(priceBandTitle(row.priceLevel))}">${row.priceBand}</span>` : ''}
     </p>
     <dl class="detail__grid">
       <dt>주소</dt><dd>${escapeHtml(formatAddress(row) ?? '—')}</dd>
@@ -316,6 +393,33 @@ export function renderSelection(row: MichelinDataset['restaurants'][number] | nu
       ${row.url ? `<a class="detail__link" href="${escapeAttr(row.url)}" target="_blank" rel="noopener noreferrer">미쉐린 가이드에서 보기 ↗</a>` : ''}
       <a class="detail__link" href="${escapeAttr(naverMapUrl(row))}" target="_blank" rel="noopener noreferrer">네이버 지도에서 보기 ↗</a>
     </div>`;
+}
+
+function osmDetail(place: OsmPlace): string {
+  const region = place.regionKey === 'busan' ? '부산' : '서울';
+  return `
+    <h3 class="detail__name">${escapeHtml(place.name)}</h3>
+    <p class="detail__badges">
+      <span class="badge badge--plain">${AMENITY_LABELS[place.amenity] ?? place.amenity}</span>
+      ${place.cuisine ? `<span class="badge badge--plain">${escapeHtml(cuisineLabel(place.cuisine))}</span>` : ''}
+      <span class="badge badge--plain">OSM</span>
+    </p>
+    <dl class="detail__grid">
+      <dt>주소</dt><dd>${escapeHtml(place.address ? `${region} ${place.address}` : '—')}</dd>
+      <dt>좌표</dt><dd class="detail__nums">${place.lat.toFixed(5)}, ${place.lng.toFixed(5)}</dd>
+    </dl>
+    <div class="detail__links">
+      <a class="detail__link" href="${escapeAttr(naverMapUrlForOsm(place))}" target="_blank" rel="noopener noreferrer">네이버 지도에서 보기 ↗</a>
+      <a class="detail__link" href="${escapeAttr(osmNodeUrl(place.id))}" target="_blank" rel="noopener noreferrer">OSM 원본 보기 ↗</a>
+    </div>`;
+}
+
+/** ₩ 개수는 미쉐린의 가격대 등급이다. 상세 페이지의 priceRange 문구를 그대로 쓴다. */
+const PRICE_BAND_TITLES = ['망설이지 마세요', '즐거운 식사', '특별한 날', '아주 특별한 날을 위해'];
+
+function priceBandTitle(level: number | null): string {
+  if (!level) return '미쉐린 가격대';
+  return `미쉐린 가격대 — ${PRICE_BAND_TITLES[level - 1] ?? ''}`.trim();
 }
 
 // ───────────────────────────────────────────────────────────── 권역 이동
