@@ -12,6 +12,11 @@ export interface MichelinRestaurant {
   priceBand: string | null;
   priceLevel: number | null;
   url: string | null;
+  /** 시/도를 뺀 도로명 주소 — 예: "서초구 반포대로 28길 56-3". */
+  streetAddress: string | null;
+  postalCode: string | null;
+  /** 주소 첫 토큰에서 뽑은 구/군 — 예: "서초구". */
+  district: string | null;
 }
 
 export interface MichelinDataset {
@@ -20,6 +25,7 @@ export interface MichelinDataset {
   fetchedAt: string;
   reportedTotal: number | null;
   count: number;
+  withAddress: number;
   byDistinction: Record<string, number>;
   restaurants: MichelinRestaurant[];
 }

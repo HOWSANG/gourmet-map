@@ -6,7 +6,7 @@
 //
 // 실행: npm run fetch:michelin
 
-import { writeFile, mkdir } from 'node:fs/promises';
+import { writeFile, mkdir, readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
@@ -66,6 +66,10 @@ function parseCard(chunk) {
     priceBand,
     priceLevel: priceBand ? priceBand.length : null,
     url: hrefMatch ? `https://guide.michelin.com${hrefMatch[1]}` : null,
+    // 아래 세 필드는 상세 페이지 순회(enrichWithAddresses)에서 채운다.
+    streetAddress: null,
+    postalCode: null,
+    district: null,
   };
 }
 
@@ -113,6 +117,121 @@ async function fetchPage(page) {
     throw new Error(`${url} → 카드 없는 응답 (${stdout.length} bytes)`);
   }
   return stdout;
+}
+
+async function fetchUrl(url) {
+  const { stdout } = await execFileAsync('curl', ['-sS', '-m', '60', '--compressed', url], {
+    maxBuffer: 32 * 1024 * 1024,
+  });
+  return stdout;
+}
+
+/** 이미 만들어 둔 결과가 있으면 주소를 물려받아 부족한 것만 다시 받는다. */
+async function loadPrevious() {
+  try {
+    const raw = await readFile(OUT, 'utf8');
+    const parsed = JSON.parse(raw);
+    const byKey = new Map();
+    for (const r of parsed.restaurants ?? []) {
+      if (r.streetAddress) byKey.set(r.id ?? `${r.name}@${r.lat},${r.lng}`, r);
+    }
+    return byKey;
+  } catch {
+    return new Map();
+  }
+}
+
+/**
+ * 상세 페이지의 JSON-LD 에서 주소를 뽑는다.
+ * streetAddress 는 "서초구 반포대로 28길 56-3" 처럼 시/도를 뺀 형태로 온다.
+ */
+function parseDetailAddress(html) {
+  const blocks = [...html.matchAll(/<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/g)];
+  for (const [, raw] of blocks) {
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      continue;
+    }
+    const node = Array.isArray(parsed) ? parsed.find((n) => n?.['@type'] === 'Restaurant') : parsed;
+    const addr = node?.address;
+    if (!addr || typeof addr.streetAddress !== 'string') continue;
+
+    const streetAddress = collapse(decodeEntities(addr.streetAddress));
+    return {
+      streetAddress: streetAddress || null,
+      postalCode: typeof addr.postalCode === 'string' ? addr.postalCode : null,
+      // 주소 첫 토큰이 보통 구/군이다 — 네이버 검색 질의를 좁히는 데 쓴다.
+      district: streetAddress.match(/^(\S+?[구군시])\s/)?.[1] ?? null,
+    };
+  }
+  return null;
+}
+
+/**
+ * 상세 페이지를 훑어 주소를 채운다.
+ *
+ * 동시 3 / 250ms 로 돌렸더니 125건째부터 전부 빈 응답이 됐다 — 연속 요청에
+ * 봇 보호가 걸린다. 그래서 순차 + 넉넉한 간격으로 낮추고, 실패가 이어지면
+ * 차단으로 보고 길게 쉬었다 재개한다. 이미 받아 둔 주소는 건너뛰므로
+ * 중간에 끊겨도 다시 실행하면 남은 것만 받는다.
+ */
+async function enrichWithAddresses(rows) {
+  const targets = rows.filter((r) => r.url && !r.streetAddress);
+  if (targets.length === 0) {
+    console.log('주소: 기존 결과로 모두 채움 — 상세 페이지 요청 없음');
+    return 0;
+  }
+
+  const GAP_MS = 700;
+  const COOLDOWN_MS = 90_000;
+  const BLOCK_STREAK = 5; // 연속 실패가 이만큼이면 차단으로 본다
+
+  let failed = 0;
+  let streak = 0;
+  let cooldowns = 0;
+
+  console.log(`상세 페이지에서 주소 수집 (${targets.length}건, 순차 ${GAP_MS}ms 간격)...`);
+
+  for (const [index, row] of targets.entries()) {
+    let ok = false;
+    for (let attempt = 0; attempt < 3 && !ok; attempt += 1) {
+      if (attempt > 0) await sleep(2000 * attempt);
+      try {
+        const detail = parseDetailAddress(await fetchUrl(row.url));
+        if (detail) {
+          row.streetAddress = detail.streetAddress;
+          row.postalCode = detail.postalCode;
+          row.district = detail.district;
+          ok = true;
+        }
+      } catch {
+        // 다음 시도로
+      }
+    }
+
+    if (ok) {
+      streak = 0;
+    } else {
+      failed += 1;
+      streak += 1;
+      if (streak >= BLOCK_STREAK && cooldowns < 4) {
+        cooldowns += 1;
+        process.stdout.write(`\n  연속 ${streak}건 실패 — 차단으로 보고 ${COOLDOWN_MS / 1000}초 대기 (${cooldowns}회차)\n`);
+        await sleep(COOLDOWN_MS);
+        streak = 0;
+      }
+    }
+
+    if ((index + 1) % 20 === 0 || index + 1 === targets.length) {
+      process.stdout.write(`\r  주소 ${index + 1}/${targets.length} (실패 ${failed})   `);
+    }
+    await sleep(GAP_MS);
+  }
+
+  console.log('');
+  return failed;
 }
 
 /** 첫 페이지 헤더의 "231 레스토랑" 문구에서 총 건수를 읽는다. */
@@ -164,6 +283,23 @@ async function main() {
   }
 
   const restaurants = [...seen.values()].sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+
+  // 지난 실행에서 받아 둔 주소를 물려받아 재요청을 줄인다.
+  const previous = await loadPrevious();
+  let reused = 0;
+  for (const row of restaurants) {
+    const prev = previous.get(row.id ?? `${row.name}@${row.lat},${row.lng}`);
+    if (!prev) continue;
+    row.streetAddress = prev.streetAddress;
+    row.postalCode = prev.postalCode ?? null;
+    row.district = prev.district ?? null;
+    reused += 1;
+  }
+  if (reused > 0) console.log(`기존 결과에서 주소 ${reused}건 재사용`);
+
+  const addressFailures = await enrichWithAddresses(restaurants);
+  const withAddress = restaurants.filter((r) => r.streetAddress).length;
+
   const byDistinction = restaurants.reduce((acc, r) => {
     const k = r.distinction ?? 'UNKNOWN';
     acc[k] = (acc[k] ?? 0) + 1;
@@ -176,6 +312,7 @@ async function main() {
     fetchedAt: new Date().toISOString(),
     reportedTotal: total,
     count: restaurants.length,
+    withAddress,
     byDistinction,
     restaurants,
   };
@@ -183,6 +320,7 @@ async function main() {
   await mkdir(dirname(OUT), { recursive: true });
   await writeFile(OUT, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
   console.log(`\n${restaurants.length}건 저장 → ${OUT}`);
+  console.log(`주소 확보 ${withAddress}/${restaurants.length} (실패 ${addressFailures})`);
   console.log(byDistinction);
 
   if (total && restaurants.length < total) {

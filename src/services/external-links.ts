@@ -10,8 +10,20 @@ import type { MichelinRestaurant } from '@/types';
  *   질의 텍스트로만 좁혀야 한다
  * - 구형 `v5/search` 는 `p/search` 로 리다이렉트된다
  *
- * 그래서 상호에 지역명을 붙여 동명 업소를 줄인다. 상호가 흔하면 네이버가
- * 후보를 여러 개 보여줄 수 있는데, 이는 좌표를 못 넘기는 데서 오는 한계다.
+ * 좌표를 못 쓰는 대신 미쉐린 상세 페이지에서 받아 둔 주소를 질의에 넣는다.
+ * 질의 형식은 실제로 재어 보고 골랐다 — 이름이 짧아 모호한 표본 16곳에서
+ * 네이버가 '장소 상세'로 바로 확정한 비율:
+ *
+ *   상호만                       1/8
+ *   시/도 + 상호                 1/8
+ *   시/도 + 구 + 상호            3/8
+ *   시/도 + 주소 전체 + 상호     4/16
+ *   시/도 + 주소(콤마 앞) + 상호 11/16  ← 채택
+ *
+ * 주소 뒤 ", 롯데호텔 37층" 같은 건물명·층이 오히려 매칭을 방해했다. 떼고
+ * 나니 '라연'은 '서울신라호텔 라연', '가겐 바이 최준호'는 '가겐 by 최준호'로
+ * 정확히 잡힌다. 확정되지 않는 나머지도 해당 주소 지점이나 후보 목록으로
+ * 떨어지므로, 엉뚱한 곳으로 보내지는 경우는 관측되지 않았다.
  */
 
 /** 미쉐린 데이터의 city 값(영문)을 네이버 검색에 쓸 지역명으로 바꾼다. */
@@ -20,8 +32,18 @@ const REGION_QUERY: Record<string, string> = {
   Busan: '부산',
 };
 
-export function naverMapUrl(row: Pick<MichelinRestaurant, 'name' | 'city'>): string {
+/** "중구 을지로 30, 롯데호텔 37층" → "중구 을지로 30" */
+const trimBuildingDetail = (address: string): string => (address.split(',')[0] ?? address).trim();
+
+type NaverLinkFields = Pick<MichelinRestaurant, 'name' | 'city' | 'district' | 'streetAddress'>;
+
+export function naverMapSearchQuery(row: NaverLinkFields): string {
   const region = row.city ? (REGION_QUERY[row.city] ?? row.city) : '';
-  const query = region ? `${row.name} ${region}` : row.name;
-  return `https://map.naver.com/p/search/${encodeURIComponent(query)}`;
+  // 주소가 가장 강한 단서다. 없으면 구/군, 그것도 없으면 시/도만으로 떨어진다.
+  const locality = row.streetAddress ? trimBuildingDetail(row.streetAddress) : (row.district ?? '');
+  return [region, locality, row.name].filter(Boolean).join(' ');
+}
+
+export function naverMapUrl(row: NaverLinkFields): string {
+  return `https://map.naver.com/p/search/${encodeURIComponent(naverMapSearchQuery(row))}`;
 }

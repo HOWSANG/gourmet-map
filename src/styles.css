@@ -555,6 +555,10 @@ body {
 .detail__grid dd {
   margin: 0;
   color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.detail__nums {
   font-variant-numeric: tabular-nums;
 }
 

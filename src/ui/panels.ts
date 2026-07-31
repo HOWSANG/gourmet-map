@@ -236,6 +236,15 @@ function relTime(ts: number): string {
 
 // ───────────────────────────────────────────────────────────── 선택 상세
 
+/** 미쉐린 주소는 시/도가 빠진 형태라("서초구 반포대로 …") 앞에 지역명을 붙인다. */
+function formatAddress(row: MichelinDataset['restaurants'][number]): string | null {
+  if (!row.streetAddress) return row.city;
+  const region = row.city ? (CITY_LABELS[row.city] ?? row.city) : '';
+  return region ? `${region} ${row.streetAddress}` : row.streetAddress;
+}
+
+const CITY_LABELS: Record<string, string> = { Seoul: '서울', Busan: '부산' };
+
 export function renderSelection(row: MichelinDataset['restaurants'][number] | null): void {
   const host = el('selection-detail');
   if (!row) {
@@ -251,8 +260,8 @@ export function renderSelection(row: MichelinDataset['restaurants'][number] | nu
       ${row.priceBand ? `<span class="badge badge--plain">${row.priceBand}</span>` : ''}
     </p>
     <dl class="detail__grid">
-      <dt>도시</dt><dd>${escapeHtml(row.city ?? '—')}</dd>
-      <dt>좌표</dt><dd>${row.lat.toFixed(5)}, ${row.lng.toFixed(5)}</dd>
+      <dt>주소</dt><dd>${escapeHtml(formatAddress(row) ?? '—')}</dd>
+      <dt>좌표</dt><dd class="detail__nums">${row.lat.toFixed(5)}, ${row.lng.toFixed(5)}</dd>
     </dl>
     <div class="detail__links">
       ${row.url ? `<a class="detail__link" href="${escapeAttr(row.url)}" target="_blank" rel="noopener noreferrer">미쉐린 가이드에서 보기 ↗</a>` : ''}
