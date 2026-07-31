@@ -8,6 +8,7 @@ import {
   type RegionKey,
 } from '@/config/theme';
 import { POI_MIN_ZOOM } from '@/map/GourmetMap';
+import { naverMapUrl } from '@/services/external-links';
 import type { MichelinDataset, NewsItem, OsmFoodDataset } from '@/types';
 import { NEWS_CATEGORIES, type NewsCategory } from '@/services/news';
 
@@ -253,7 +254,10 @@ export function renderSelection(row: MichelinDataset['restaurants'][number] | nu
       <dt>도시</dt><dd>${escapeHtml(row.city ?? '—')}</dd>
       <dt>좌표</dt><dd>${row.lat.toFixed(5)}, ${row.lng.toFixed(5)}</dd>
     </dl>
-    ${row.url ? `<a class="detail__link" href="${escapeAttr(row.url)}" target="_blank" rel="noopener noreferrer">미쉐린 가이드에서 보기 ↗</a>` : ''}`;
+    <div class="detail__links">
+      ${row.url ? `<a class="detail__link" href="${escapeAttr(row.url)}" target="_blank" rel="noopener noreferrer">미쉐린 가이드에서 보기 ↗</a>` : ''}
+      <a class="detail__link" href="${escapeAttr(naverMapUrl(row))}" target="_blank" rel="noopener noreferrer">네이버 지도에서 보기 ↗</a>
+    </div>`;
 }
 
 // ───────────────────────────────────────────────────────────── 권역 이동

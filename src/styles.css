@@ -558,6 +558,13 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.detail__links {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-items: flex-start;
+}
+
 .detail__link {
   color: var(--osm);
   font-size: 12px;
