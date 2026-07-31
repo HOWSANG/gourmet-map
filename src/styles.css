@@ -1,0 +1,631 @@
+/*
+ * 다크 단일 모드. 지도(CARTO dark-matter) 위에 패널이 얹히는 화면이라
+ * 표면·잉크 값을 어두운 쪽으로 고정하고, 그 표면 기준으로 색을 검증했다.
+ */
+:root {
+  color-scheme: dark;
+
+  --plane: #0d0d0d;
+  --surface-1: #1a1a19;
+  --surface-2: #201f1e;
+  --text-primary: #ffffff;
+  --text-secondary: #c3c2b7;
+  --text-muted: #898781;
+  --hairline: rgba(255, 255, 255, 0.1);
+  --gridline: #2c2c2a;
+
+  /* 검증된 지도 색: OSM=blue, 스타=orange, 빕구르망=aqua */
+  --osm: #3987e5;
+  --star: #d95926;
+  --bib: #199e70;
+
+  --radius: 10px;
+  --gap: 10px;
+
+  font-family: system-ui, -apple-system, 'Segoe UI', 'Apple SD Gothic Neo', sans-serif;
+  font-size: 14px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--plane);
+  color: var(--text-primary);
+  overflow: hidden;
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
+}
+
+/* ───────────────────────────────────────────────────────── 상단 바 */
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--surface-1);
+  flex: 0 0 auto;
+}
+
+.topbar__brand {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.topbar__mark {
+  color: var(--star);
+  font-size: 18px;
+  line-height: 1;
+}
+
+.topbar h1 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.topbar__sub {
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.topbar__status {
+  display: flex;
+  gap: 18px;
+  align-items: baseline;
+  overflow-x: auto;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.stat {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.stat__label {
+  color: var(--text-muted);
+}
+
+.stat__value {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.stat__hint {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+/* ─────────────────────────────────────────────────────────── 레이아웃 */
+
+.layout {
+  display: grid;
+  grid-template-columns: 268px minmax(0, 1fr) 320px;
+  gap: var(--gap);
+  padding: var(--gap);
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.rail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  min-height: 0;
+}
+
+.rail--left {
+  overflow-y: auto;
+}
+
+/* 우측 레일은 스크롤하지 않는다 — 뉴스 목록이 카드 안에서 스크롤되고
+   '선택 항목' 카드는 항상 보이는 자리에 남는다. */
+.rail--right {
+  overflow: hidden;
+}
+
+.card {
+  background: var(--surface-1);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* 뉴스 카드가 목록 길이만큼 늘어나 아래 카드를 밀어내지 않도록
+   basis 를 0 으로 두고 내부 목록만 스크롤시킨다. */
+.card--grow {
+  flex: 1 1 0;
+  min-height: 180px;
+}
+
+.card__title {
+  margin: 0;
+  padding: 10px 12px 8px;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.card__hint {
+  color: var(--text-muted);
+  font-weight: 400;
+  font-size: 11px;
+}
+
+.card__action {
+  background: none;
+  border: 1px solid var(--hairline);
+  color: var(--text-secondary);
+  border-radius: 6px;
+  width: 22px;
+  height: 22px;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.card__action:hover {
+  background: var(--surface-2);
+  color: var(--text-primary);
+}
+
+.card__body {
+  padding: 0 12px 12px;
+  min-height: 0;
+}
+
+.card__body--scroll {
+  overflow-y: auto;
+  flex: 1 1 auto;
+}
+
+.muted {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 6px 0 0;
+}
+
+.muted--tight {
+  margin: 0 0 8px;
+}
+
+/* ───────────────────────────────────────────────── 토글 · 필터 · 스와치 */
+
+.toggle,
+.filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.toggle input,
+.filter input {
+  accent-color: var(--osm);
+  margin: 0;
+  cursor: pointer;
+}
+
+.toggle__label,
+.filter__label {
+  flex: 1 1 auto;
+}
+
+.toggle__hint {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.filter__count {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+
+/* 채움+링 마크. 셀렉티드는 fill 이 transparent 라 링만 남는다. */
+.swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--swatch-fill);
+  box-shadow: inset 0 0 0 1.5px var(--swatch-stroke);
+  flex: 0 0 auto;
+  display: inline-block;
+}
+
+/* ─────────────────────────────────────────────────────── 업종 분포 막대 */
+
+.bars {
+  display: flex;
+  flex-direction: column;
+  gap: 2px; /* 인접 막대 사이 2px 표면 간격 */
+}
+
+.bar {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr) 46px;
+  align-items: center;
+  gap: 8px;
+  background: none;
+  border: 0;
+  padding: 3px 4px;
+  border-radius: 6px;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.bar:hover {
+  background: var(--surface-2);
+}
+
+.bar--on {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+
+.bar__label {
+  color: var(--text-secondary);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bar__track {
+  height: 8px;
+  background: var(--gridline);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.bar__fill {
+  display: block;
+  height: 100%;
+  background: var(--osm);
+  /* 값 끝만 4px 라운드, 기준선 쪽은 각지게 */
+  border-radius: 0 4px 4px 0;
+}
+
+.bar__value {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* ────────────────────────────────────────────────────────────── 지도 */
+
+.stage {
+  position: relative;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  overflow: hidden;
+  min-height: 0;
+}
+
+.stage__map {
+  position: absolute;
+  inset: 0;
+}
+
+.stage__legend {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  max-width: min(560px, calc(100% - 24px));
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(13, 13, 13, 0.82);
+  border: 1px solid var(--hairline);
+  backdrop-filter: blur(6px);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.legend__title {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+/* 그룹 단위로 묶어서 램프와 끝 라벨이 서로 떨어져 줄바꿈되지 않게 한다. */
+.legend__group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.legend__divider {
+  width: 1px;
+  height: 14px;
+  background: rgba(255, 255, 255, 0.22);
+  flex: 0 0 auto;
+}
+
+.legend__scale {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* blue 단일 색조 램프, 어두운 표면에서 값↑ = 밝음↑ */
+.legend__ramp {
+  width: 78px;
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #104281, #256abf, #3987e5, #6da7ec, #9ec5f4, #cde2fb);
+}
+
+.stage__region {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  z-index: 2;
+  display: flex;
+  gap: 4px;
+}
+
+.chip,
+.tab {
+  background: rgba(13, 13, 13, 0.82);
+  border: 1px solid var(--hairline);
+  color: var(--text-secondary);
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+}
+
+.chip:hover,
+.tab:hover {
+  color: var(--text-primary);
+}
+
+.chip--on {
+  background: var(--osm);
+  border-color: var(--osm);
+  color: #ffffff;
+}
+
+.stage__tooltip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 3;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 240px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: rgba(13, 13, 13, 0.94);
+  border: 1px solid var(--hairline);
+}
+
+.tip__title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.tip__meta {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+/* ──────────────────────────────────────────────────────── 뉴스 · 상세 */
+
+.card__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 12px 8px;
+}
+
+.card__tabs .tab {
+  background: var(--surface-2);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 11.5px;
+  backdrop-filter: none;
+}
+
+.card__tabs .tab--on {
+  background: var(--osm);
+  border-color: var(--osm);
+  color: #ffffff;
+}
+
+.news {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--gridline);
+  text-decoration: none;
+  color: inherit;
+}
+
+.news:last-child {
+  border-bottom: 0;
+}
+
+.news:hover .news__title {
+  color: var(--osm);
+}
+
+.news__title {
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.news__meta {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.detail__name {
+  margin: 4px 0 8px;
+  font-size: 15px;
+}
+
+.detail__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 0 0 10px;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.detail__grid {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr);
+  gap: 4px 10px;
+  margin: 0 0 10px;
+  font-size: 12px;
+}
+
+.detail__grid dt {
+  color: var(--text-muted);
+}
+
+.detail__grid dd {
+  margin: 0;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.detail__link {
+  color: var(--osm);
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.detail__link:hover {
+  text-decoration: underline;
+}
+
+/* ─────────────────────────────────────────────────────────── 반응형 */
+
+@media (max-width: 1180px) {
+  .layout {
+    grid-template-columns: 240px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 240px);
+  }
+
+  .rail--right {
+    grid-column: 1 / -1;
+    flex-direction: row;
+  }
+
+  .rail--right .card {
+    flex: 1 1 0;
+  }
+}
+
+@media (max-width: 780px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(280px, 1fr) auto auto;
+  }
+
+  .rail--left,
+  .rail--right {
+    grid-column: 1;
+    flex-direction: column;
+    overflow: visible;
+  }
+
+  body {
+    overflow: auto;
+  }
+
+  #app {
+    height: auto;
+    min-height: 100%;
+  }
+}
+
+/* maplibre 기본 크롬을 어두운 표면에 맞춘다. */
+.maplibregl-ctrl-group {
+  background: var(--surface-1);
+  border: 1px solid var(--hairline);
+}
+
+.maplibregl-ctrl-group button + button {
+  border-top: 1px solid var(--hairline);
+}
+
+.maplibregl-ctrl-attrib,
+.maplibregl-ctrl-scale {
+  background: rgba(13, 13, 13, 0.7);
+  color: var(--text-muted);
+  border-color: var(--hairline);
+}
+
+.maplibregl-ctrl-attrib a {
+  color: var(--text-secondary);
+}

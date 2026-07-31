@@ -1,0 +1,26 @@
+{
+  "name": "gourmet-map",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "한국 미식 지도 — 미쉐린 등급, 음식점 밀도, 미식 뉴스 모니터링",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "fetch:michelin": "node scripts/fetch-michelin.mjs",
+    "fetch:osm": "node scripts/fetch-osm.mjs"
+  },
+  "dependencies": {
+    "@deck.gl/aggregation-layers": "^9.1.0",
+    "@deck.gl/core": "^9.1.0",
+    "@deck.gl/layers": "^9.1.0",
+    "@deck.gl/mapbox": "^9.1.0",
+    "maplibre-gl": "^5.0.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0",
+    "vite": "^6.0.0"
+  }
+}

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
+    <title>미식 지도 — Gourmet Monitor</title>
+    <meta
+      name="description"
+      content="미쉐린 가이드 등급, 음식점 밀도·업종 분포, 미식 뉴스를 한 화면에서 보는 한국 미식 모니터링 지도"
+    />
+    <link rel="preconnect" href="https://basemaps.cartocdn.com" crossorigin />
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <div class="topbar__brand">
+          <span class="topbar__mark" aria-hidden="true">◍</span>
+          <h1>미식 지도</h1>
+          <span class="topbar__sub">Gourmet Monitor · 한국</span>
+        </div>
+        <div class="topbar__status" id="status-strip" role="status" aria-live="polite"></div>
+      </header>
+
+      <main class="layout">
+        <aside class="rail rail--left" id="rail-left">
+          <section class="card" id="panel-layers">
+            <h2 class="card__title">레이어</h2>
+            <div class="card__body" id="layer-toggles"></div>
+          </section>
+
+          <section class="card" id="panel-distinction">
+            <h2 class="card__title">미쉐린 등급</h2>
+            <div class="card__body" id="distinction-filters"></div>
+          </section>
+
+          <section class="card" id="panel-cuisine">
+            <h2 class="card__title">업종 분포 <span class="card__hint">OSM</span></h2>
+            <div class="card__body" id="cuisine-breakdown"></div>
+          </section>
+        </aside>
+
+        <div class="stage">
+          <div id="map" class="stage__map"></div>
+          <div class="stage__legend" id="map-legend"></div>
+          <div class="stage__tooltip" id="map-tooltip" hidden></div>
+          <div class="stage__region" id="region-jump"></div>
+        </div>
+
+        <aside class="rail rail--right">
+          <section class="card card--grow" id="panel-news">
+            <h2 class="card__title">
+              미식 뉴스
+              <button class="card__action" id="news-refresh" type="button" title="새로고침">↻</button>
+            </h2>
+            <div class="card__tabs" id="news-tabs"></div>
+            <div class="card__body card__body--scroll" id="news-list"></div>
+          </section>
+
+          <section class="card" id="panel-selection">
+            <h2 class="card__title">선택 항목</h2>
+            <div class="card__body" id="selection-detail">
+              <p class="muted">지도에서 미쉐린 표식을 누르면 상세가 표시됩니다.</p>
+            </div>
+          </section>
+        </aside>
+      </main>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,310 @@
+import {
+  AMENITY_LABELS,
+  DISTINCTIONS,
+  DISTINCTION_ORDER,
+  REGION_VIEWS,
+  cuisineLabel,
+  type Distinction,
+  type RegionKey,
+} from '@/config/theme';
+import { POI_MIN_ZOOM } from '@/map/GourmetMap';
+import type { MichelinDataset, NewsItem, OsmFoodDataset } from '@/types';
+import { NEWS_CATEGORIES, type NewsCategory } from '@/services/news';
+
+const el = <T extends HTMLElement = HTMLElement>(id: string): T => {
+  const node = document.getElementById(id);
+  if (!node) throw new Error(`#${id} 를 찾을 수 없습니다`);
+  return node as T;
+};
+
+const fmt = (n: number): string => n.toLocaleString('ko-KR');
+
+// ────────────────────────────────────────────────────────────── 상단 상태 바
+
+export function renderStatus(michelin: MichelinDataset, osm: OsmFoodDataset): void {
+  const day = (iso: string): string => {
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? '—' : `${d.getMonth() + 1}월 ${d.getDate()}일`;
+  };
+
+  el('status-strip').innerHTML = [
+    stat('미쉐린', `${fmt(michelin.count)}곳`, `수집 ${day(michelin.fetchedAt)}`),
+    stat('OSM 음식점', `${fmt(osm.count)}곳`, `수집 ${day(osm.fetchedAt)}`),
+    stat('업종', `${fmt(osm.cuisineDict.length)}종`, '태그 기준'),
+  ].join('');
+}
+
+function stat(label: string, value: string, hint: string): string {
+  return `<div class="stat"><span class="stat__label">${label}</span><span class="stat__value">${value}</span><span class="stat__hint">${hint}</span></div>`;
+}
+
+// ────────────────────────────────────────────────────────────── 레이어 토글
+
+export interface LayerToggleState {
+  showMichelin: boolean;
+  showDensity: boolean;
+  showPois: boolean;
+}
+
+export function renderLayerToggles(
+  state: LayerToggleState,
+  onChange: (next: LayerToggleState) => void,
+): void {
+  const rows: { key: keyof LayerToggleState; label: string; hint: string }[] = [
+    { key: 'showMichelin', label: '미쉐린 셀렉션', hint: '등급별 표식' },
+    { key: 'showDensity', label: '음식점 밀도', hint: '히트맵' },
+    { key: 'showPois', label: '개별 음식점', hint: `줌 ${POI_MIN_ZOOM} 이상` },
+  ];
+
+  const host = el('layer-toggles');
+  host.innerHTML = rows
+    .map(
+      (row) => `
+      <label class="toggle">
+        <input type="checkbox" data-layer="${row.key}" ${state[row.key] ? 'checked' : ''} />
+        <span class="toggle__label">${row.label}</span>
+        <span class="toggle__hint">${row.hint}</span>
+      </label>`,
+    )
+    .join('');
+
+  host.querySelectorAll<HTMLInputElement>('input[data-layer]').forEach((input) => {
+    input.addEventListener('change', () => {
+      const key = input.dataset.layer as keyof LayerToggleState;
+      onChange({ ...state, [key]: input.checked });
+    });
+  });
+}
+
+// ────────────────────────────────────────────────────── 미쉐린 등급 필터·범례
+
+export function renderDistinctionFilters(
+  counts: Record<string, number>,
+  active: Set<Distinction>,
+  onToggle: (d: Distinction, on: boolean) => void,
+): void {
+  const host = el('distinction-filters');
+  host.innerHTML = DISTINCTION_ORDER.map((key) => {
+    const style = DISTINCTIONS[key];
+    const count = counts[key] ?? 0;
+    return `
+      <label class="filter">
+        <input type="checkbox" data-distinction="${key}" ${active.has(key) ? 'checked' : ''} />
+        ${swatch(key)}
+        <span class="filter__label">${style.label}</span>
+        <span class="filter__count">${fmt(count)}</span>
+      </label>`;
+  }).join('');
+
+  host.querySelectorAll<HTMLInputElement>('input[data-distinction]').forEach((input) => {
+    input.addEventListener('change', () => {
+      onToggle(input.dataset.distinction as Distinction, input.checked);
+    });
+  });
+}
+
+/**
+ * 등급 표식의 축소판. 셀렉티드는 지도와 같은 '속 빈 링'으로 그려서
+ * 색이 아니라 모양이 구분 채널이라는 점을 범례에서도 유지한다.
+ */
+function swatch(key: Distinction): string {
+  const style = DISTINCTIONS[key];
+  const fill = style.fill ?? 'transparent';
+  return `<span class="swatch" style="--swatch-fill:${fill};--swatch-stroke:${style.stroke}" aria-hidden="true"></span>`;
+}
+
+export function renderLegend(): void {
+  el('map-legend').innerHTML = `
+    <div class="legend">
+      <span class="legend__group">
+        <span class="legend__title">미쉐린</span>
+        ${DISTINCTION_ORDER.map(
+          (key) => `<span class="legend__item">${swatch(key)}${DISTINCTIONS[key].label}</span>`,
+        ).join('')}
+      </span>
+      <span class="legend__divider" aria-hidden="true"></span>
+      <span class="legend__group">
+        <span class="legend__title">음식점 밀도</span>
+        <span class="legend__scale">
+          <span>낮음</span>
+          <span class="legend__ramp" aria-hidden="true"></span>
+          <span>높음</span>
+        </span>
+      </span>
+    </div>`;
+}
+
+// ─────────────────────────────────────────────────────────────── 업종 분포
+
+/**
+ * 단일 시리즈 크기 비교라 색은 하나(OSM blue)만 쓴다.
+ * 값은 막대 옆에 직접 붙이고, 축·격자는 두지 않는다.
+ */
+export function renderCuisineBreakdown(
+  osm: OsmFoodDataset,
+  activeCuisine: string | null,
+  onPick: (cuisine: string | null) => void,
+): void {
+  const top = osm.topCuisines.slice(0, 12);
+  const max = top[0]?.count ?? 1;
+  const tagged = top.reduce((sum, row) => sum + row.count, 0);
+
+  const amenityLine = osm.amenities
+    .map((key, i) => {
+      const count = osm.columns.amenity.reduce((sum, v) => (v === i ? sum + 1 : sum), 0);
+      return `${AMENITY_LABELS[key] ?? key} ${fmt(count)}`;
+    })
+    .join(' · ');
+
+  const host = el('cuisine-breakdown');
+  host.innerHTML = `
+    <p class="muted muted--tight">${amenityLine}</p>
+    <div class="bars" role="list">
+      ${top
+        .map((row) => {
+          const pct = Math.max(2, Math.round((row.count / max) * 100));
+          const on = activeCuisine === row.cuisine;
+          return `
+            <button class="bar${on ? ' bar--on' : ''}" data-cuisine="${row.cuisine}" role="listitem"
+                    aria-pressed="${on}" title="${cuisineLabel(row.cuisine)} ${fmt(row.count)}곳">
+              <span class="bar__label">${cuisineLabel(row.cuisine)}</span>
+              <span class="bar__track"><span class="bar__fill" style="width:${pct}%"></span></span>
+              <span class="bar__value">${fmt(row.count)}</span>
+            </button>`;
+        })
+        .join('')}
+    </div>
+    <p class="muted muted--tight">cuisine 태그가 있는 ${fmt(tagged)}곳 중 상위 12종. 막대를 누르면 지도가 그 업종만 남깁니다.</p>`;
+
+  host.querySelectorAll<HTMLButtonElement>('button[data-cuisine]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const value = button.dataset.cuisine ?? null;
+      onPick(activeCuisine === value ? null : value);
+    });
+  });
+}
+
+// ─────────────────────────────────────────────────────────────────── 뉴스
+
+export function renderNewsTabs(activeKey: string, onPick: (category: NewsCategory) => void): void {
+  const host = el('news-tabs');
+  host.innerHTML = NEWS_CATEGORIES.map(
+    (c) =>
+      `<button class="tab${c.key === activeKey ? ' tab--on' : ''}" data-news="${c.key}" aria-pressed="${c.key === activeKey}">${c.label}</button>`,
+  ).join('');
+
+  host.querySelectorAll<HTMLButtonElement>('button[data-news]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const found = NEWS_CATEGORIES.find((c) => c.key === button.dataset.news);
+      if (found) onPick(found);
+    });
+  });
+}
+
+export function renderNewsLoading(): void {
+  el('news-list').innerHTML = `<p class="muted">불러오는 중…</p>`;
+}
+
+export function renderNewsError(message: string): void {
+  el('news-list').innerHTML = `<p class="muted">뉴스를 불러오지 못했습니다 — ${escapeHtml(message)}</p>`;
+}
+
+export function renderNews(items: NewsItem[]): void {
+  if (items.length === 0) {
+    el('news-list').innerHTML = `<p class="muted">최근 14일 내 기사가 없습니다.</p>`;
+    return;
+  }
+  el('news-list').innerHTML = items
+    .map(
+      (item) => `
+      <a class="news" href="${escapeAttr(item.link)}" target="_blank" rel="noopener noreferrer">
+        <span class="news__title">${escapeHtml(item.title)}</span>
+        <span class="news__meta">${escapeHtml(item.source)}${item.publishedAt ? ` · ${relTime(item.publishedAt)}` : ''}</span>
+      </a>`,
+    )
+    .join('');
+}
+
+function relTime(ts: number): string {
+  const diffMin = Math.round((Date.now() - ts) / 60000);
+  if (diffMin < 60) return `${Math.max(1, diffMin)}분 전`;
+  const diffHour = Math.round(diffMin / 60);
+  if (diffHour < 24) return `${diffHour}시간 전`;
+  return `${Math.round(diffHour / 24)}일 전`;
+}
+
+// ───────────────────────────────────────────────────────────── 선택 상세
+
+export function renderSelection(row: MichelinDataset['restaurants'][number] | null): void {
+  const host = el('selection-detail');
+  if (!row) {
+    host.innerHTML = `<p class="muted">지도에서 미쉐린 표식을 누르면 상세가 표시됩니다.</p>`;
+    return;
+  }
+  const style = DISTINCTIONS[row.distinction];
+  host.innerHTML = `
+    <h3 class="detail__name">${escapeHtml(row.name)}</h3>
+    <p class="detail__badges">
+      <span class="badge">${swatch(row.distinction)}${style.label}</span>
+      ${row.cuisine ? `<span class="badge badge--plain">${escapeHtml(row.cuisine)}</span>` : ''}
+      ${row.priceBand ? `<span class="badge badge--plain">${row.priceBand}</span>` : ''}
+    </p>
+    <dl class="detail__grid">
+      <dt>도시</dt><dd>${escapeHtml(row.city ?? '—')}</dd>
+      <dt>좌표</dt><dd>${row.lat.toFixed(5)}, ${row.lng.toFixed(5)}</dd>
+    </dl>
+    ${row.url ? `<a class="detail__link" href="${escapeAttr(row.url)}" target="_blank" rel="noopener noreferrer">미쉐린 가이드에서 보기 ↗</a>` : ''}`;
+}
+
+// ───────────────────────────────────────────────────────────── 권역 이동
+
+export function renderRegionJump(active: RegionKey, onPick: (key: RegionKey) => void): void {
+  const host = el('region-jump');
+  const keys = Object.keys(REGION_VIEWS) as RegionKey[];
+  host.innerHTML = keys
+    .map(
+      (key) =>
+        `<button class="chip${key === active ? ' chip--on' : ''}" data-region="${key}" aria-pressed="${key === active}">${REGION_VIEWS[key].label}</button>`,
+    )
+    .join('');
+
+  host.querySelectorAll<HTMLButtonElement>('button[data-region]').forEach((button) => {
+    button.addEventListener('click', () => onPick(button.dataset.region as RegionKey));
+  });
+}
+
+// ───────────────────────────────────────────────────────────────── 툴팁
+
+export function renderTooltip(payload: { x: number; y: number; lines: string[] } | null): void {
+  const host = el('map-tooltip');
+  if (!payload) {
+    host.hidden = true;
+    return;
+  }
+  host.hidden = false;
+  host.style.transform = `translate(${payload.x + 14}px, ${payload.y + 14}px)`;
+  host.innerHTML = payload.lines
+    .map((line, i) => `<span class="${i === 0 ? 'tip__title' : 'tip__meta'}">${escapeHtml(line)}</span>`)
+    .join('');
+}
+
+// ───────────────────────────────────────────────────────────────── 유틸
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (ch) => {
+    switch (ch) {
+      case '&':
+        return '&amp;';
+      case '<':
+        return '&lt;';
+      case '>':
+        return '&gt;';
+      case '"':
+        return '&quot;';
+      default:
+        return '&#39;';
+    }
+  });
+}
+
+const escapeAttr = escapeHtml;
