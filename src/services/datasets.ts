@@ -43,7 +43,7 @@ export function toPoints(ds: OsmFoodDataset): OsmFoodPoints {
     regions: regionArr,
     cuisineDict: ds.cuisineDict,
     amenities: ds.amenities,
-    regionKeys: ds.regions.map((r) => r.key),
+    regionShorts: ds.regions.map((r) => r.short),
   };
 }
 
@@ -53,12 +53,14 @@ export function toPlace(points: OsmFoodPoints, index: number): OsmPlace {
   return {
     index,
     id: points.ids[index] ?? 0,
+    // 수집기가 상호 없는 노드를 걸러 내므로 정상 데이터에서는 이 대체값이 쓰이지
+    // 않는다. 오래된 스냅샷을 물려받은 경우를 대비한 방어값이다.
     name: points.names[index] || '(이름 없음)',
     lng: points.positions[index * 2] ?? 0,
     lat: points.positions[index * 2 + 1] ?? 0,
     amenity: points.amenities[points.amenity[index] ?? 0] ?? 'restaurant',
     cuisine: cuisineId >= 0 ? (points.cuisineDict[cuisineId] ?? null) : null,
     address: points.addresses[index] || null,
-    regionKey: points.regionKeys[points.regions[index] ?? 0] ?? 'seoul',
+    region: points.regionShorts[points.regions[index] ?? 0] ?? '',
   };
 }

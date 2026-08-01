@@ -36,11 +36,20 @@ export interface OsmFoodDataset {
   license: string;
   fetchedAt: string;
   osmTimestamp: string | null;
-  regions: { key: string; label: string; bbox: number[] }[];
+  regions: {
+    key: string;
+    label: string;
+    /** 검색 질의·UI 라벨용 짧은 이름 — "경기", "서울". */
+    short: string;
+    count: number;
+    /** [minLat, minLng, maxLat, maxLng]. 수집 결과가 없으면 null. */
+    extent: [number, number, number, number] | null;
+  }[];
   amenities: string[];
   cuisineDict: string[];
   count: number;
-  withName: number;
+  /** 상호가 없어 수집 단계에서 제외한 노드 수. count 에는 들어 있지 않다. */
+  droppedUnnamed: number;
   withAddress: number;
   withCuisine: number;
   topCuisines: { cuisine: string; count: number }[];
@@ -68,7 +77,8 @@ export interface OsmFoodPoints {
   regions: Uint8Array;
   cuisineDict: string[];
   amenities: string[];
-  regionKeys: string[];
+  /** 권역 인덱스 → 짧은 시/도 이름. 네이버 질의와 상세 표시에 쓴다. */
+  regionShorts: string[];
 }
 
 /** 목록·선택 패널에서 다루는 OSM 음식점 한 곳. */
@@ -81,7 +91,8 @@ export interface OsmPlace {
   amenity: string;
   cuisine: string | null;
   address: string | null;
-  regionKey: string;
+  /** 짧은 시/도 이름 — "서울", "경기". */
+  region: string;
 }
 
 /** 선택 항목 패널은 미쉐린과 OSM 두 종류를 모두 받는다. */

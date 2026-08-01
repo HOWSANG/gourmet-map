@@ -130,11 +130,12 @@ export const CUISINE_LABELS: Record<string, string> = {
 
 export const cuisineLabel = (slug: string): string => CUISINE_LABELS[slug] ?? slug.replace(/_/g, ' ');
 
-/** 지도 초기 시점과 권역 프리셋. */
+/**
+ * 지도 초기 시점. 시/도 이동은 데이터의 실제 경계(extent)로 맞추므로
+ * 여기 남는 프리셋은 전국 뷰 하나뿐이다.
+ */
 export const REGION_VIEWS = {
-  all: { label: '전체', longitude: 127.9, latitude: 36.4, zoom: 6.4 },
-  seoul: { label: '서울', longitude: 126.99, latitude: 37.55, zoom: 10.6 },
-  busan: { label: '부산', longitude: 129.06, latitude: 35.16, zoom: 11.2 },
+  all: { label: '전국', longitude: 127.9, latitude: 36.4, zoom: 6.4 },
 } as const;
 
 export type RegionKey = keyof typeof REGION_VIEWS;

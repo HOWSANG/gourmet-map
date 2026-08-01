@@ -35,12 +35,6 @@ const REGION_QUERY: Record<string, string> = {
 /** "중구 을지로 30, 롯데호텔 37층" → "중구 을지로 30" */
 const trimBuildingDetail = (address: string): string => (address.split(',')[0] ?? address).trim();
 
-/** OSM 권역 키 → 네이버 검색에 쓸 지역명. */
-const REGION_BY_KEY: Record<string, string> = {
-  seoul: '서울',
-  busan: '부산',
-};
-
 /** 미쉐린·OSM 을 같은 규칙으로 다루기 위한 최소 공통 형태. */
 interface PlaceQuery {
   name: string;
@@ -70,13 +64,9 @@ export function naverMapUrl(
   );
 }
 
-export function naverMapUrlForOsm(place: Pick<OsmPlace, 'name' | 'address' | 'regionKey'>): string {
+export function naverMapUrlForOsm(place: Pick<OsmPlace, 'name' | 'address' | 'region'>): string {
   return searchUrl(
-    buildQuery({
-      name: place.name,
-      region: REGION_BY_KEY[place.regionKey] ?? '',
-      locality: place.address ?? '',
-    }),
+    buildQuery({ name: place.name, region: place.region, locality: place.address ?? '' }),
   );
 }
 

@@ -506,8 +506,38 @@ body {
   right: 12px;
   top: 12px;
   z-index: 2;
-  display: flex;
-  gap: 4px;
+}
+
+.regionpick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px 4px 10px;
+  border-radius: 999px;
+  background: rgba(13, 13, 13, 0.82);
+  border: 1px solid var(--hairline);
+  backdrop-filter: blur(6px);
+  font-size: 12px;
+}
+
+.regionpick__label {
+  color: var(--text-muted);
+}
+
+.regionpick__select {
+  background: var(--surface-2);
+  color: var(--text-primary);
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  padding: 3px 8px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  max-width: 160px;
+}
+
+.regionpick__select option:disabled {
+  color: var(--text-muted);
 }
 
 .chip,

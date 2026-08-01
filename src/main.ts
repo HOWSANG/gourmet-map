@@ -4,7 +4,7 @@ import '@/styles.css';
 import { GourmetMap, POI_MIN_ZOOM, type MapState } from '@/map/GourmetMap';
 import { loadMichelin, loadOsmFood, toPlace, toPoints } from '@/services/datasets';
 import { NEWS_CATEGORIES, fetchNews, type NewsCategory } from '@/services/news';
-import type { Distinction, RegionKey } from '@/config/theme';
+import type { Distinction } from '@/config/theme';
 import { DISTINCTION_ORDER } from '@/config/theme';
 import type {
   MichelinDataset,
@@ -41,7 +41,8 @@ const state: MapState = {
   cuisineFilter: null,
 };
 
-let region: RegionKey = 'all';
+/** 'all' 이거나 OSM 데이터의 시/도 키(예: 'KR-11'). */
+let region = 'all';
 let sourceTab: SourceTab = 'michelin';
 let newsCategory: NewsCategory = NEWS_CATEGORIES[0] as NewsCategory;
 let michelinData: MichelinDataset | null = null;
@@ -160,11 +161,17 @@ function wireControls(): void {
   // 숨은 탭의 컨트롤은 다시 그릴 필요가 없다.
   renderLayerToggles(sourceTab, toggles, onToggle);
 
-  renderRegionJump(region, (key) => {
-    region = key;
-    map?.flyToRegion(key);
-    wireControls();
-  });
+  if (osmData) {
+    renderRegionJump(osmData.regions, region, (key) => {
+      region = key;
+      if (key === 'all') {
+        map?.flyToRegion('all');
+      } else {
+        const found = osmData?.regions.find((r) => r.key === key);
+        if (found?.extent) map?.fitExtent(found.extent);
+      }
+    });
+  }
 
   if (sourceTab === 'michelin' && michelinData) {
     renderDistinctionFilters(michelinData.byDistinction, state.distinctions, (distinction, on) => {

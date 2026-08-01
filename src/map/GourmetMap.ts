@@ -124,6 +124,18 @@ export class GourmetMap {
     this.map.flyTo({ center: [view.longitude, view.latitude], zoom: view.zoom, duration: 900 });
   }
 
+  /** 권역 경계에 맞춘다. extent 는 [minLat, minLng, maxLat, maxLng]. */
+  fitExtent(extent: [number, number, number, number]): void {
+    const [minLat, minLng, maxLat, maxLng] = extent;
+    this.map.fitBounds(
+      [
+        [minLng, minLat],
+        [maxLng, maxLat],
+      ],
+      { padding: 40, duration: 900, maxZoom: 13 },
+    );
+  }
+
   /**
    * cuisineFilter 가 걸리면 해당 cuisine 인덱스만 남긴 뷰를 만든다.
    * 원본 typed array 는 그대로 두고 필터 결과만 새로 뜬다.

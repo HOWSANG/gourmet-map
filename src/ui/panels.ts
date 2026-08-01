@@ -5,7 +5,6 @@ import {
   REGION_VIEWS,
   cuisineLabel,
   type Distinction,
-  type RegionKey,
 } from '@/config/theme';
 import { POI_MIN_ZOOM } from '@/map/GourmetMap';
 import { naverMapUrl, naverMapUrlForOsm, osmNodeUrl } from '@/services/external-links';
@@ -197,6 +196,29 @@ export function renderLegend(): void {
  * 단일 시리즈 크기 비교라 색은 하나(OSM blue)만 쓴다.
  * 값은 막대 옆에 직접 붙이고, 축·격자는 두지 않는다.
  */
+/**
+ * 업종별 합계는 데이터가 바뀌지 않는 한 그대로다. 필터를 누를 때마다 이 패널이
+ * 다시 그려지므로 7만 건을 매번 훑지 않도록 한 번만 세어 두고 재사용한다.
+ */
+const amenitySummaryCache = new WeakMap<OsmFoodDataset, string>();
+
+function amenitySummary(osm: OsmFoodDataset): string {
+  const cached = amenitySummaryCache.get(osm);
+  if (cached !== undefined) return cached;
+
+  const counts = new Array<number>(osm.amenities.length).fill(0);
+  for (const id of osm.columns.amenity) {
+    const current = counts[id];
+    if (current !== undefined) counts[id] = current + 1;
+  }
+  const line = osm.amenities
+    .map((key, i) => `${AMENITY_LABELS[key] ?? key} ${fmt(counts[i] ?? 0)}`)
+    .join(' · ');
+
+  amenitySummaryCache.set(osm, line);
+  return line;
+}
+
 export function renderCuisineBreakdown(
   osm: OsmFoodDataset,
   activeCuisine: string | null,
@@ -204,14 +226,8 @@ export function renderCuisineBreakdown(
 ): void {
   const top = osm.topCuisines.slice(0, 12);
   const max = top[0]?.count ?? 1;
-  const tagged = top.reduce((sum, row) => sum + row.count, 0);
 
-  const amenityLine = osm.amenities
-    .map((key, i) => {
-      const count = osm.columns.amenity.reduce((sum, v) => (v === i ? sum + 1 : sum), 0);
-      return `${AMENITY_LABELS[key] ?? key} ${fmt(count)}`;
-    })
-    .join(' · ');
+  const amenityLine = amenitySummary(osm);
 
   const host = el('cuisine-breakdown');
   host.innerHTML = `
@@ -231,7 +247,10 @@ export function renderCuisineBreakdown(
         })
         .join('')}
     </div>
-    <p class="muted muted--tight">cuisine 태그가 있는 ${fmt(tagged)}곳 중 상위 12종. 막대를 누르면 지도가 그 업종만 남깁니다.</p>`;
+    <p class="muted muted--tight">
+      cuisine 태그가 있는 ${fmt(osm.withCuisine)}곳(전체의 ${Math.round((osm.withCuisine / osm.count) * 100)}%) 중 상위 12종.
+      막대를 누르면 지도가 그 업종만 남깁니다 — 태그 없는 곳은 함께 빠집니다.
+    </p>`;
 
   host.querySelectorAll<HTMLButtonElement>('button[data-cuisine]').forEach((button) => {
     button.addEventListener('click', () => {
@@ -396,7 +415,7 @@ function michelinDetail(row: MichelinRestaurant): string {
 }
 
 function osmDetail(place: OsmPlace): string {
-  const region = place.regionKey === 'busan' ? '부산' : '서울';
+  const region = place.region;
   return `
     <h3 class="detail__name">${escapeHtml(place.name)}</h3>
     <p class="detail__badges">
@@ -424,18 +443,32 @@ function priceBandTitle(level: number | null): string {
 
 // ───────────────────────────────────────────────────────────── 권역 이동
 
-export function renderRegionJump(active: RegionKey, onPick: (key: RegionKey) => void): void {
+/**
+ * 시/도 이동. 17개나 되어 칩으로 늘어놓으면 지도를 덮으므로 선택 목록으로 둔다.
+ * 데이터가 없는 시/도는 이동할 곳이 없으니 비활성으로 표시한다.
+ */
+export function renderRegionJump(
+  regions: OsmFoodDataset['regions'],
+  activeKey: string,
+  onPick: (key: string) => void,
+): void {
   const host = el('region-jump');
-  const keys = Object.keys(REGION_VIEWS) as RegionKey[];
-  host.innerHTML = keys
-    .map(
-      (key) =>
-        `<button class="chip${key === active ? ' chip--on' : ''}" data-region="${key}" aria-pressed="${key === active}">${REGION_VIEWS[key].label}</button>`,
-    )
-    .join('');
+  const options = [
+    `<option value="all"${activeKey === 'all' ? ' selected' : ''}>${REGION_VIEWS.all.label}</option>`,
+    ...regions.map((r) => {
+      const disabled = !r.extent || r.count === 0;
+      return `<option value="${r.key}"${activeKey === r.key ? ' selected' : ''}${disabled ? ' disabled' : ''}>${r.short} (${fmt(r.count)})</option>`;
+    }),
+  ].join('');
 
-  host.querySelectorAll<HTMLButtonElement>('button[data-region]').forEach((button) => {
-    button.addEventListener('click', () => onPick(button.dataset.region as RegionKey));
+  host.innerHTML = `
+    <label class="regionpick">
+      <span class="regionpick__label">시/도</span>
+      <select class="regionpick__select" id="region-select" aria-label="시/도 이동">${options}</select>
+    </label>`;
+
+  el<HTMLSelectElement>('region-select').addEventListener('change', (event) => {
+    onPick((event.target as HTMLSelectElement).value);
   });
 }
 
